@@ -1,19 +1,19 @@
 """
-IP Monitor backend.
+VPN Change Panel backend.
 
-Выполняет ровно две команды на сервере и отдаёт результат панели:
+Выполняет на сервере две команды и отдаёт результат панели:
     Внешний : curl ifconfig.me
     РФ      : curl 2ip.io
 
-curl выполняется на стороне сервера (не в браузере), поэтому CORS этих
-сервисов роли не играет. Флаги -s / --max-time добавлены только для тихого
-режима и таймаута; сами адреса — те, что просил пользователь.
+Плюс /api/whoami — локальный IP ПК по входящему соединению (так его видит
+сервер). curl и remote_addr работают на стороне сервера, поэтому CORS и
+mDNS-маскировка WebRTC роли не играют.
 """
 import concurrent.futures
 import subprocess
 import time
 
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = "/app/web"
@@ -48,9 +48,17 @@ def run_curl(key):
                 "ms": int((time.time() - t0) * 1000), "cmd": LABELS[key]}
 
 
+def client_ip():
+    """IP клиента. За reverse-proxy берём первый из X-Forwarded-For."""
+    xff = request.headers.get("X-Forwarded-For", "")
+    if xff:
+        return xff.split(",")[0].strip(), "x-forwarded-for"
+    return (request.remote_addr or ""), "remote_addr"
+
+
 @app.after_request
 def add_cors(resp):
-    # чтобы панель можно было открыть и с другого origin (напр. как артефакт)
+    # чтобы панель можно было открыть и с другого origin
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -71,6 +79,15 @@ def api_one(key):
     if key not in COMMANDS:
         return jsonify({"ok": False, "error": "unknown source"}), 404
     return jsonify(run_curl(key))
+
+
+@app.route("/api/whoami")
+def api_whoami():
+    """Локальный IP ПК — как его видит сервер по входящему соединению."""
+    ip, via = client_ip()
+    if not ip:
+        return jsonify({"ok": False, "error": "не удалось определить"})
+    return jsonify({"ok": True, "ip": ip, "via": via})
 
 
 @app.route("/healthz")

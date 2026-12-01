@@ -178,39 +178,55 @@
       .catch(function(){renderExt(id,{ok:false,error:"backend недоступен"});});
   }
 
-  // ---- локальный IP (WebRTC) ----
+  // ---- локальный IP ПК ----
+  // основной источник: backend /api/whoami (реальный IP по входящему соединению);
+  // доп.: WebRTC — адреса интерфейсов, если браузер их не скрыл за mDNS.
   function fetchLocal(){
     setBadge("local","wait",'<span class="spin"></span>');
+    var pWho=fetch(apiBase()+"/api/whoami",{cache:"no-store"})
+      .then(function(r){return r.json();}).catch(function(){return null;});
+    return Promise.all([pWho,collectWebRTC()]).then(function(res){
+      var who=res[0], rtc=res[1];
+      var realRtc=rtc.filter(function(x){return x.indexOf(".local")<0;});
+      var mdns=rtc.filter(function(x){return x.indexOf(".local")>-1;});
+      var mainIP=(who&&who.ok&&who.ip)?who.ip:(realRtc[0]||null);
+      if(mainIP){
+        setIP("local",mainIP);
+        var rows=[];
+        if(who&&who.ok) rows.push(["Источник","соединение с сервером"]);
+        var extra=realRtc.filter(function(x){return x!==mainIP;});
+        if(extra.length) rows.push(["Интерфейсы",extra.join(", ")]);
+        if(!realRtc.length && mdns.length) rows.push(["WebRTC","скрыт за mDNS"]);
+        setMeta("local",rows);
+        setBadge("local","live","ok");
+      }else{
+        setIP("local","");
+        setMeta("local",[["Инфо","backend недоступен, WebRTC скрыл адрес за mDNS"]]);
+        setBadge("local","err","н/д");
+      }
+      $("t-local").textContent="обновлено "+now();
+    });
+  }
+
+  function collectWebRTC(){
     return new Promise(function(resolve){
       var ips=[],seen={};
       var RTC=window.RTCPeerConnection||window.webkitRTCPeerConnection||window.mozRTCPeerConnection;
-      if(!RTC){setIP("local","");setMeta("local",[["Ошибка","WebRTC не поддерживается"]]);setBadge("local","err","н/д");return resolve();}
-      var pc;try{pc=new RTC({iceServers:[]});}catch(e){setIP("local","");setMeta("local",[["Ошибка","RTC заблокирован"]]);setBadge("local","err","н/д");return resolve();}
+      if(!RTC) return resolve(ips);
+      var pc;try{pc=new RTC({iceServers:[]});}catch(e){return resolve(ips);}
       try{pc.createDataChannel("");}catch(e){}
       function add(c){
         var m=c.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
-        var m6=c.match(/([a-f0-9]{1,4}(?::[a-f0-9]{0,4}){3,7})/i);
+        var m6=cfg.ipv6?c.match(/([a-f0-9]{1,4}(?::[a-f0-9]{0,4}){3,7})/i):null;
         var md=c.match(/([0-9a-f-]+\.local)/i);
-        var v=(m&&m[1])||(cfg.ipv6&&m6&&m6[1])||(md&&md[1]);
+        var v=(m&&m[1])||(m6&&m6[1])||(md&&md[1]);
         if(v&&!seen[v]){seen[v]=1;ips.push(v);}
       }
-      pc.onicecandidate=function(e){if(!e.candidate){finish();return;}add(e.candidate.candidate||"");};
+      pc.onicecandidate=function(e){if(!e.candidate){fin();return;}add(e.candidate.candidate||"");};
       pc.createOffer().then(function(o){return pc.setLocalDescription(o);}).catch(function(){});
       var done=false;
-      function finish(){
-        if(done)return;done=true;try{pc.close();}catch(e){}
-        if(ips.length){
-          var real=ips.filter(function(x){return x.indexOf(".local")<0;});
-          var md=ips.filter(function(x){return x.indexOf(".local")>-1;});
-          setIP("local",real[0]||ips[0]);
-          var rows=[];
-          if(real.length>1)rows.push(["Ещё",real.slice(1).join(", ")]);
-          if(md.length)rows.push(["mDNS",md.join(", ")]);
-          setBadge("local","live",ips.length+" адр.");
-        }else{setIP("local","");setMeta("local",[["Инфо","браузер скрыл адрес (mDNS/политика)"]]);setBadge("local","wait","скрыт");}
-        $("t-local").textContent="обновлено "+now();resolve();
-      }
-      setTimeout(finish,2500);
+      function fin(){if(done)return;done=true;try{pc.close();}catch(e){}resolve(ips);}
+      setTimeout(fin,2000);
     });
   }
 
