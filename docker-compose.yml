@@ -6,7 +6,6 @@ services:
     # host network — чтобы backend видел реальный IP клиента (локальный IP ПК),
     # а не адрес docker-бриджа (172.x). Приложение слушает ${PORT} прямо на хосте.
     network_mode: host
-    environment:
-      - PORT=${PORT:-8080}
+    env_file: .env          # PORT, PANEL_USER/PANEL_PASS, SECRET_KEY и т.д.
     volumes:
       - ./web:/app/web:ro      # статика панели (правится без пересборки)

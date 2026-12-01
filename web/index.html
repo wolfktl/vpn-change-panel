@@ -80,6 +80,7 @@
     <div class="bar">
       <label class="chk" title="Автообновление каждые 30 c"><input type="checkbox" id="auto"> авто 30с</label>
       <button class="primary" id="refresh"><span id="refIcon">⟳</span> Обновить всё</button>
+      <button id="logout" title="Выход" style="display:none">⎋ выход</button>
     </div>
   </header>
 
@@ -170,7 +171,7 @@
   function reloadExternalAll(){
     ["external","ru"].forEach(function(id){setBadge(id,"wait",'<span class="spin"></span>');});
     return fetch(apiBase()+"/api/ips",{cache:"no-store"})
-      .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+      .then(function(r){if(r.status===401){location.href="/login";throw new Error("401");}if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
       .then(function(d){renderExt("external",d.external);renderExt("ru",d.ru);})
       .catch(function(err){
         var msg=/Failed to fetch|NetworkError/i.test(err.message)?"backend недоступен":err.message;
@@ -259,6 +260,10 @@
 
   var timer=null;
   $("auto").addEventListener("change",function(){if(this.checked){timer=setInterval(reloadAll,30000);toast("авто 30с включено");}else{clearInterval(timer);timer=null;}});
+
+  // выход / статус авторизации
+  $("logout").addEventListener("click",function(){fetch(apiBase()+"/api/logout",{method:"POST"}).then(function(){location.href="/login";}).catch(function(){location.href="/login";});});
+  fetch(apiBase()+"/api/me",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){if(d&&d.auth){$("logout").style.display="";if(d.user)$("logout").title="Выход ("+d.user+")";}}).catch(function(){});
 
   reloadAll();
 })();

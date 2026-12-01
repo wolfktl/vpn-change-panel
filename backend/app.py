@@ -10,14 +10,54 @@ VPN Change Panel backend.
 mDNS-маскировка WebRTC роли не играют.
 """
 import concurrent.futures
+import hmac
 import json
+import os
+import secrets
 import subprocess
 import time
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import (Flask, jsonify, redirect, request, session,
+                   send_from_directory)
+from werkzeug.security import check_password_hash
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = "/app/web"
+
+# ---- авторизация (учётные данные из .env) ----
+PANEL_USER = os.environ.get("PANEL_USER", "")
+PANEL_PASS = os.environ.get("PANEL_PASS", "")
+PANEL_PASS_HASH = os.environ.get("PANEL_PASS_HASH", "")  # приоритетнее PANEL_PASS
+AUTH_ENABLED = bool(PANEL_USER and (PANEL_PASS or PANEL_PASS_HASH))
+
+# SECRET_KEY для подписи cookie-сессии; без него в .env ключ генерится при старте
+# (тогда сессии слетают при рестарте контейнера — лучше задать явно).
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+# при работе за HTTPS добавь в .env COOKIE_SECURE=1
+if os.environ.get("COOKIE_SECURE") == "1":
+    app.config["SESSION_COOKIE_SECURE"] = True
+
+OPEN_PATHS = {"/login", "/api/login", "/healthz"}
+
+
+def check_credentials(user, pw):
+    if not hmac.compare_digest(user or "", PANEL_USER):
+        return False
+    if PANEL_PASS_HASH:
+        return check_password_hash(PANEL_PASS_HASH, pw or "")
+    return hmac.compare_digest(pw or "", PANEL_PASS)
+
+
+@app.before_request
+def require_auth():
+    if not AUTH_ENABLED or request.path in OPEN_PATHS:
+        return None
+    if session.get("auth"):
+        return None
+    if request.path.startswith("/api/"):
+        return jsonify({"ok": False, "error": "unauthorized"}), 401
+    return redirect("/login")
 
 # key -> команда. Правь адрес/флаги здесь — панель поля подхватит сама.
 COMMANDS = {
@@ -119,6 +159,34 @@ def api_whoami():
 @app.route("/healthz")
 def healthz():
     return jsonify({"ok": True})
+
+
+@app.route("/login")
+def login_page():
+    if not AUTH_ENABLED or session.get("auth"):
+        return redirect("/")
+    return send_from_directory(WEB_DIR, "login.html")
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    data = request.get_json(silent=True) or request.form
+    if check_credentials(data.get("user", ""), data.get("pass", "")):
+        session["auth"] = True
+        session["user"] = data.get("user", "")
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "неверный логин или пароль"}), 401
+
+
+@app.route("/api/logout", methods=["POST"])
+def api_logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/me")
+def api_me():
+    return jsonify({"ok": True, "auth": AUTH_ENABLED, "user": session.get("user", "")})
 
 
 @app.route("/")

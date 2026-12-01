@@ -32,6 +32,30 @@ PORT=8080
 
 Сервис работает в `network_mode: host` и слушает `${PORT}` напрямую на хосте.
 
+## Авторизация
+
+Вход в панель по логину/паролю из `.env`:
+
+```env
+PANEL_USER=admin
+PANEL_PASS=changeme
+SECRET_KEY=<случайная строка>
+```
+
+- Если `PANEL_USER` и пароль заданы — панель требует вход (`/login`, cookie-сессия).
+  Если не заданы — авторизация выключена.
+- Вместо `PANEL_PASS` лучше хранить хэш в `PANEL_PASS_HASH` (если задан — используется он):
+  ```bash
+  docker compose run --rm vpn-change-panel \
+    python -c "from werkzeug.security import generate_password_hash as g; print(g('ваш-пароль'))"
+  ```
+- `SECRET_KEY` — подпись cookie. Сгенерировать: `python -c "import secrets; print(secrets.token_hex(32))"`.
+  Без него ключ генерится при старте, и сессии слетают при рестарте.
+- За HTTPS выстави `COOKIE_SECURE=1`.
+
+> `.env` с реальными паролями в git **не** попадает (в `.gitignore`); в репозитории
+> только `.env.example`. Пароль по умолчанию `changeme` — обязательно смени.
+
 ## Локальный IP и host network
 
 Чтобы backend видел **реальный** IP клиента (локальный IP ПК), сервис запускается
