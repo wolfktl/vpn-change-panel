@@ -1,0 +1,92 @@
+"""
+IP Monitor backend.
+
+Выполняет ровно две команды на сервере и отдаёт результат панели:
+    Внешний : curl ifconfig.me
+    РФ      : curl 2ip.io
+
+curl выполняется на стороне сервера (не в браузере), поэтому CORS этих
+сервисов роли не играет. Флаги -s / --max-time добавлены только для тихого
+режима и таймаута; сами адреса — те, что просил пользователь.
+"""
+import concurrent.futures
+import subprocess
+import time
+
+from flask import Flask, jsonify, send_from_directory
+
+app = Flask(__name__, static_folder=None)
+WEB_DIR = "/app/web"
+
+# key -> команда. Правь адрес/флаги здесь — панель поля подхватит сама.
+COMMANDS = {
+    "external": ["curl", "-s", "--max-time", "10", "ifconfig.me"],
+    "ru":       ["curl", "-s", "--max-time", "10", "2ip.io"],
+}
+
+LABELS = {"external": "curl ifconfig.me", "ru": "curl 2ip.io"}
+
+
+def run_curl(key):
+    """Запускает команду и возвращает {ok, ip|error, ms, cmd}."""
+    cmd = COMMANDS[key]
+    t0 = time.time()
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
+        ms = int((time.time() - t0) * 1000)
+        out = (proc.stdout or "").strip()
+        ip = out.split()[0] if out else ""
+        if not ip:
+            err = (proc.stderr or "").strip() or "пустой ответ"
+            return {"ok": False, "error": err[:200], "ms": ms, "cmd": LABELS[key]}
+        return {"ok": True, "ip": ip, "ms": ms, "cmd": LABELS[key]}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "timeout",
+                "ms": int((time.time() - t0) * 1000), "cmd": LABELS[key]}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc)[:200],
+                "ms": int((time.time() - t0) * 1000), "cmd": LABELS[key]}
+
+
+@app.after_request
+def add_cors(resp):
+    # чтобы панель можно было открыть и с другого origin (напр. как артефакт)
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/ips")
+def api_ips():
+    """Оба curl параллельно."""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        futs = {k: ex.submit(run_curl, k) for k in COMMANDS}
+        res = {k: f.result() for k, f in futs.items()}
+    res["ts"] = int(time.time())
+    return jsonify(res)
+
+
+@app.route("/api/ip/<key>")
+def api_one(key):
+    if key not in COMMANDS:
+        return jsonify({"ok": False, "error": "unknown source"}), 404
+    return jsonify(run_curl(key))
+
+
+@app.route("/healthz")
+def healthz():
+    return jsonify({"ok": True})
+
+
+@app.route("/")
+def index():
+    return send_from_directory(WEB_DIR, "index.html")
+
+
+@app.route("/<path:path>")
+def static_files(path):
+    return send_from_directory(WEB_DIR, path)
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=8080)

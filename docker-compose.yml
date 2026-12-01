@@ -1,0 +1,9 @@
+services:
+  vpn-change-panel:
+    build: ./backend
+    container_name: vpn-change-panel
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"   # внешний порт берётся из .env (PORT)
+    volumes:
+      - ./web:/app/web:ro      # статика панели (правится без пересборки)

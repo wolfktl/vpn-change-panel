@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPN Change Panel</title>
+<style>
+  :root{
+    --bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2b3240;
+    --txt:#e6edf3;--mut:#8b949e;--acc:#2f81f7;--ok:#3fb950;--warn:#d29922;--err:#f85149;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;padding:20px}
+  .wrap{max-width:1040px;margin:0 auto}
+  header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:18px}
+  h1{font-size:19px;margin:0;font-weight:600;display:flex;align-items:center;gap:9px}
+  h1 .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  .bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);
+    color:var(--txt);border-radius:8px;padding:8px 13px;transition:.12s;display:inline-flex;align-items:center;gap:7px}
+  button:hover{border-color:var(--acc);background:#232c3b}
+  button:active{transform:translateY(1px)}
+  button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+  button.primary:hover{background:#4790f8}
+  button.sm{padding:5px 9px;font-size:12px;border-radius:6px}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  @media(max-width:860px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;position:relative;overflow:hidden}
+  .card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--role)}
+  .card.local{--role:#8957e5}
+  .card.external{--role:#2f81f7}
+  .card.ru{--role:#3fb950}
+  .ctop{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .ctitle{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-weight:600;display:flex;align-items:center;gap:7px}
+  .badge{font-size:10.5px;padding:2px 7px;border-radius:20px;border:1px solid var(--line);color:var(--mut)}
+  .badge.live{color:var(--ok);border-color:#1f4028;background:#0f2416}
+  .badge.err{color:var(--err);border-color:#4b1c1c;background:#2a1010}
+  .badge.wait{color:var(--warn);border-color:#4a3a15;background:#241d0c}
+  .ip{font-family:var(--mono);font-size:24px;font-weight:600;word-break:break-all;line-height:1.25;min-height:30px;
+    cursor:pointer;display:inline-block;border-bottom:1px dashed transparent}
+  .ip:hover{border-bottom-color:var(--mut)}
+  .ip.empty{color:var(--mut);font-size:15px;font-weight:400;cursor:default}
+  .ip.empty:hover{border-bottom-color:transparent}
+  .cmd{margin-top:9px;font-family:var(--mono);font-size:11.5px;color:#6e7681}
+  .meta{margin-top:9px;font-size:12.5px;color:var(--mut);line-height:1.7}
+  .meta .row{display:flex;gap:7px}
+  .meta .k{min-width:68px;color:#6e7681}
+  .meta .v{color:var(--txt);word-break:break-word}
+  .foot{margin-top:13px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:#6e7681}
+  details.cfg{margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+  details.cfg>summary{cursor:pointer;padding:13px 16px;font-size:13px;font-weight:600;list-style:none;display:flex;align-items:center;gap:8px}
+  details.cfg>summary::-webkit-details-marker{display:none}
+  details.cfg>summary .chev{transition:.15s;color:var(--mut)}
+  details.cfg[open]>summary .chev{transform:rotate(90deg)}
+  .cfgbody{padding:0 16px 16px;border-top:1px solid var(--line);margin-top:2px}
+  .fld{margin-top:13px}
+  .fld label{display:block;font-size:12px;color:var(--mut);margin-bottom:5px}
+  .fld input{width:100%;font-family:var(--mono);font-size:13px;background:var(--bg);border:1px solid var(--line);
+    color:var(--txt);border-radius:7px;padding:9px 11px}
+  .fld input:focus{outline:none;border-color:var(--acc)}
+  .fld .hint{font-size:11px;color:#6e7681;margin-top:5px;line-height:1.5}
+  .cfgrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:14px}
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
+  .chk input{width:16px;height:16px;accent-color:var(--acc)}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;
+    background:#1f6feb;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;transition:.2s;pointer-events:none;z-index:9}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .spin{width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;
+    display:inline-block;animation:sp .7s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="dot"></span>VPN Change Panel</h1>
+    <div class="bar">
+      <label class="chk" title="Автообновление каждые 30 c"><input type="checkbox" id="auto"> авто 30с</label>
+      <button class="primary" id="refresh"><span id="refIcon">⟳</span> Обновить всё</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- LOCAL (браузер, WebRTC) -->
+    <div class="card local">
+      <div class="ctop"><span class="ctitle">🖥 Локальный IP</span><span class="badge" id="b-local">—</span></div>
+      <span class="ip empty" id="ip-local">не определён</span>
+      <div class="meta" id="m-local"></div>
+      <div class="foot"><span id="t-local"></span><button class="sm" data-reload="local">обновить</button></div>
+    </div>
+
+    <!-- EXTERNAL: curl ifconfig.me -->
+    <div class="card external">
+      <div class="ctop"><span class="ctitle">🌍 Внешний</span><span class="badge" id="b-external">—</span></div>
+      <span class="ip empty" id="ip-external">не определён</span>
+      <div class="cmd" id="cmd-external">curl ifconfig.me</div>
+      <div class="meta" id="m-external"></div>
+      <div class="foot"><span id="t-external"></span><button class="sm" data-reload="external">обновить</button></div>
+    </div>
+
+    <!-- RU: curl 2ip.io -->
+    <div class="card ru">
+      <div class="ctop"><span class="ctitle">🇷🇺 РФ</span><span class="badge" id="b-ru">—</span></div>
+      <span class="ip empty" id="ip-ru">не определён</span>
+      <div class="cmd" id="cmd-ru">curl 2ip.io</div>
+      <div class="meta" id="m-ru"></div>
+      <div class="foot"><span id="t-ru"></span><button class="sm" data-reload="ru">обновить</button></div>
+    </div>
+  </div>
+
+  <details class="cfg">
+    <summary><span class="chev">▸</span>⚙ Настройки</summary>
+    <div class="cfgbody">
+      <div class="fld">
+        <label>Адрес backend (API)</label>
+        <input id="cfg-api" spellcheck="false" placeholder="пусто = тот же хост, где открыта панель">
+        <div class="hint">Оставь пустым, если панель отдаётся тем же контейнером. Укажи <code>http://host:8080</code>, если открываешь статику отдельно.</div>
+      </div>
+      <div class="cfgrow">
+        <button class="sm" id="cfg-save">💾 Сохранить</button>
+        <span class="chk" style="margin-left:auto"><input type="checkbox" id="ipv6"> IPv6 в локальном</span>
+      </div>
+    </div>
+  </details>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id);};
+  var cfg=loadCfg();
+
+  function loadCfg(){
+    var c={api:"",ipv6:false};
+    try{var r=localStorage.getItem("ipmon2.cfg");if(r){var p=JSON.parse(r);c.api=p.api||"";c.ipv6=!!p.ipv6;}}catch(e){}
+    return c;
+  }
+  function saveCfg(){try{localStorage.setItem("ipmon2.cfg",JSON.stringify(cfg));}catch(e){}}
+  function toast(m){var t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(t._tm);t._tm=setTimeout(function(){t.classList.remove("show");},1600);}
+  function now(){return new Date().toLocaleTimeString("ru-RU");}
+
+  function setBadge(id,kind,txt){var e=$("b-"+id);e.className="badge"+(kind?(" "+kind):"");e.innerHTML=txt;}
+  function setIP(id,ip){var e=$("ip-"+id);if(ip){e.className="ip";e.textContent=ip;e.title="клик — копировать";}else{e.className="ip empty";e.textContent="не определён";e.title="";}}
+  function setMeta(id,rows){$("m-"+id).innerHTML=rows.map(function(r){return '<div class="row"><span class="k">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>';}).join("");}
+
+  // ---- backend: curl ifconfig.me / curl 2ip.io ----
+  function apiBase(){return (cfg.api||"").replace(/\/+$/,"");}
+
+  function renderExt(id,r){
+    if(r&&r.ok){
+      setIP(id,r.ip); setMeta(id,[]); setBadge(id,"live",(r.ms!=null?r.ms+" мс":"ok"));
+      $("t-"+id).textContent="обновлено "+now();
+    }else{
+      setIP(id,""); setMeta(id,[["Ошибка",(r&&r.error)||"нет ответа"]]);
+      setBadge(id,"err","ошибка"); $("t-"+id).textContent="сбой "+now();
+    }
+  }
+
+  function reloadExternalAll(){
+    ["external","ru"].forEach(function(id){setBadge(id,"wait",'<span class="spin"></span>');});
+    return fetch(apiBase()+"/api/ips",{cache:"no-store"})
+      .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+      .then(function(d){renderExt("external",d.external);renderExt("ru",d.ru);})
+      .catch(function(err){
+        var msg=/Failed to fetch|NetworkError/i.test(err.message)?"backend недоступен":err.message;
+        ["external","ru"].forEach(function(id){setIP(id,"");setMeta(id,[["Ошибка",msg]]);setBadge(id,"err","ошибка");$("t-"+id).textContent="сбой "+now();});
+      });
+  }
+  function reloadOne(id){
+    setBadge(id,"wait",'<span class="spin"></span>');
+    return fetch(apiBase()+"/api/ip/"+id,{cache:"no-store"})
+      .then(function(r){return r.json();}).then(function(d){renderExt(id,d);})
+      .catch(function(){renderExt(id,{ok:false,error:"backend недоступен"});});
+  }
+
+  // ---- локальный IP (WebRTC) ----
+  function fetchLocal(){
+    setBadge("local","wait",'<span class="spin"></span>');
+    return new Promise(function(resolve){
+      var ips=[],seen={};
+      var RTC=window.RTCPeerConnection||window.webkitRTCPeerConnection||window.mozRTCPeerConnection;
+      if(!RTC){setIP("local","");setMeta("local",[["Ошибка","WebRTC не поддерживается"]]);setBadge("local","err","н/д");return resolve();}
+      var pc;try{pc=new RTC({iceServers:[]});}catch(e){setIP("local","");setMeta("local",[["Ошибка","RTC заблокирован"]]);setBadge("local","err","н/д");return resolve();}
+      try{pc.createDataChannel("");}catch(e){}
+      function add(c){
+        var m=c.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
+        var m6=c.match(/([a-f0-9]{1,4}(?::[a-f0-9]{0,4}){3,7})/i);
+        var md=c.match(/([0-9a-f-]+\.local)/i);
+        var v=(m&&m[1])||(cfg.ipv6&&m6&&m6[1])||(md&&md[1]);
+        if(v&&!seen[v]){seen[v]=1;ips.push(v);}
+      }
+      pc.onicecandidate=function(e){if(!e.candidate){finish();return;}add(e.candidate.candidate||"");};
+      pc.createOffer().then(function(o){return pc.setLocalDescription(o);}).catch(function(){});
+      var done=false;
+      function finish(){
+        if(done)return;done=true;try{pc.close();}catch(e){}
+        if(ips.length){
+          var real=ips.filter(function(x){return x.indexOf(".local")<0;});
+          var md=ips.filter(function(x){return x.indexOf(".local")>-1;});
+          setIP("local",real[0]||ips[0]);
+          var rows=[];
+          if(real.length>1)rows.push(["Ещё",real.slice(1).join(", ")]);
+          if(md.length)rows.push(["mDNS",md.join(", ")]);
+          setBadge("local","live",ips.length+" адр.");
+        }else{setIP("local","");setMeta("local",[["Инфо","браузер скрыл адрес (mDNS/политика)"]]);setBadge("local","wait","скрыт");}
+        $("t-local").textContent="обновлено "+now();resolve();
+      }
+      setTimeout(finish,2500);
+    });
+  }
+
+  function reloadAll(){
+    var ic=$("refIcon");ic.innerHTML='<span class="spin"></span>';
+    Promise.all([fetchLocal(),reloadExternalAll()]).then(function(){ic.textContent="⟳";});
+  }
+
+  // события
+  $("refresh").addEventListener("click",reloadAll);
+  document.querySelectorAll("[data-reload]").forEach(function(b){
+    b.addEventListener("click",function(){var w=b.getAttribute("data-reload");w==="local"?fetchLocal():reloadOne(w);});
+  });
+  ["local","external","ru"].forEach(function(id){
+    $("ip-"+id).addEventListener("click",function(){
+      if(this.classList.contains("empty"))return;var t=this.textContent;
+      (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){toast("скопировано: "+t);}).catch(function(){toast(t);});
+    });
+  });
+
+  $("cfg-api").value=cfg.api;$("ipv6").checked=cfg.ipv6;
+  $("cfg-save").addEventListener("click",function(){cfg.api=$("cfg-api").value.trim();cfg.ipv6=$("ipv6").checked;saveCfg();toast("сохранено");reloadAll();});
+  $("ipv6").addEventListener("change",function(){cfg.ipv6=this.checked;saveCfg();fetchLocal();});
+
+  var timer=null;
+  $("auto").addEventListener("change",function(){if(this.checked){timer=setInterval(reloadAll,30000);toast("авто 30с включено");}else{clearInterval(timer);timer=null;}});
+
+  reloadAll();
+})();
+</script>
+</body>
+</html>
