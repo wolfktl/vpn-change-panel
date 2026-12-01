@@ -10,6 +10,7 @@ VPN Change Panel backend.
 mDNS-маскировка WebRTC роли не играют.
 """
 import concurrent.futures
+import json
 import subprocess
 import time
 
@@ -27,19 +28,44 @@ COMMANDS = {
 LABELS = {"external": "curl ifconfig.me", "ru": "curl 2ip.io"}
 
 
-def run_curl(key):
-    """Запускает команду и возвращает {ok, ip|error, ms, cmd}."""
+def geo(ip):
+    """Geo-инфо по IP через ipwho.is (страна, город, провайдер). Best-effort."""
+    try:
+        proc = subprocess.run(
+            ["curl", "-s", "--max-time", "8", "https://ipwho.is/" + ip],
+            capture_output=True, text=True, timeout=10,
+        )
+        data = json.loads(proc.stdout or "{}")
+        if data.get("success") is False:
+            return {}
+        conn = data.get("connection") or {}
+        flag = data.get("flag") or {}
+        return {
+            "country": data.get("country") or "",
+            "flag": flag.get("emoji") or "",
+            "city": data.get("city") or "",
+            "isp": conn.get("isp") or conn.get("org") or "",
+        }
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def run_curl(key, with_geo=True):
+    """Запускает команду и возвращает {ok, ip|error, ms, cmd, country, city, isp}."""
     cmd = COMMANDS[key]
     t0 = time.time()
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=12)
-        ms = int((time.time() - t0) * 1000)
+        ms = int((time.time() - t0) * 1000)  # ms — только основной запрос, без geo
         out = (proc.stdout or "").strip()
         ip = out.split()[0] if out else ""
         if not ip:
             err = (proc.stderr or "").strip() or "пустой ответ"
             return {"ok": False, "error": err[:200], "ms": ms, "cmd": LABELS[key]}
-        return {"ok": True, "ip": ip, "ms": ms, "cmd": LABELS[key]}
+        res = {"ok": True, "ip": ip, "ms": ms, "cmd": LABELS[key]}
+        if with_geo:
+            res.update(geo(ip))
+        return res
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "timeout",
                 "ms": int((time.time() - t0) * 1000), "cmd": LABELS[key]}

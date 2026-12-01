@@ -153,7 +153,13 @@
 
   function renderExt(id,r){
     if(r&&r.ok){
-      setIP(id,r.ip); setMeta(id,[]); setBadge(id,"live",(r.ms!=null?r.ms+" мс":"ok"));
+      setIP(id,r.ip);
+      var rows=[];
+      if(r.flag||r.country) rows.push(["Страна",(r.flag?r.flag+" ":"")+(r.country||"—")]);
+      if(r.city) rows.push(["Город",r.city]);
+      if(r.isp) rows.push(["Провайдер",r.isp]);
+      setMeta(id,rows);
+      setBadge(id,"live",(r.ms!=null?r.ms+" мс":"ok"));
       $("t-"+id).textContent="обновлено "+now();
     }else{
       setIP(id,""); setMeta(id,[["Ошибка",(r&&r.error)||"нет ответа"]]);
