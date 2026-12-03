@@ -22,11 +22,9 @@ from flask import (Flask, jsonify, redirect, request, session,
 from werkzeug.security import check_password_hash
 
 try:
-    from librouteros import connect as mt_connect
-    from librouteros.query import Key as MtKey
+    from mikrotik import MikrotikAPI
 except ImportError:  # VPN-часть просто отключится, панель продолжит работать
-    mt_connect = None
-    MtKey = None
+    MikrotikAPI = None
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = "/app/web"
@@ -71,12 +69,11 @@ MT_SSL = os.environ.get("MIKROTIK_SSL", "0") == "1"      # 1 = api-ssl (обыч
 # Поставь 0, если на роутере api-ssl назначен сертификат (тогда обычный TLS).
 MT_SSL_ANON = os.environ.get("MIKROTIK_SSL_ANON", "1") == "1"
 MT_LIST = os.environ.get("MIKROTIK_LIST", "LOCAL_IP_TO_VPN")
-MT_ENABLED = bool(mt_connect and MT_HOST and MT_USER)
+MT_ENABLED = bool(MikrotikAPI and MT_HOST and MT_USER)
 
 
 def _mt_api():
-    kwargs = dict(host=MT_HOST, username=MT_USER, password=MT_PASS,
-                  port=MT_PORT, timeout=15)
+    ctx = None
     if MT_SSL:
         import ssl
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -88,26 +85,19 @@ def _mt_api():
                 ctx.set_ciphers("ADH:@SECLEVEL=0")
             except ssl.SSLError:
                 pass
-        kwargs["ssl_wrapper"] = ctx.wrap_socket
-    return mt_connect(**kwargs)
-
-
-def _al_path(api):
-    return api.path("ip", "firewall", "address-list")
+    return MikrotikAPI(MT_HOST, MT_USER, MT_PASS, port=MT_PORT,
+                       use_ssl=MT_SSL, ssl_context=ctx, timeout=15)
 
 
 def _al_fetch(api, address=None):
-    """Записи LOCAL_IP_TO_VPN через СЕРВЕРНУЮ фильтрацию (роутер отдаёт только их)."""
-    key = MtKey("list")
-    query = _al_path(api).select(
-        MtKey("address"), MtKey("comment"), MtKey(".id")
-    ).where(key == MT_LIST)
+    """Записи LOCAL_IP_TO_VPN через серверную фильтрацию (?list=...)."""
+    words = ["/ip/firewall/address-list/print", "?list=" + MT_LIST,
+             "=.proplist=.id,address,comment"]
     out = []
-    for row in query:
-        d = dict(row)
-        if address is not None and str(d.get("address", "")).split("/")[0] != address:
+    for rec in api.talk(words):
+        if address is not None and str(rec.get("address", "")).split("/")[0] != address:
             continue
-        out.append(d)
+        out.append(rec)
     return out
 
 
@@ -274,16 +264,16 @@ def _vpn_mutate(remove=False):
     try:
         api = _mt_api()
         try:
-            path = _al_path(api)
             existing = _al_fetch(api, address=ip)
             if remove:
                 for e in existing:
-                    path.remove(e[".id"])
+                    api.talk(["/ip/firewall/address-list/remove", "=.id=" + e[".id"]])
                 msg = "удалён" if existing else "в списке не было"
                 return jsonify({"ok": True, "ip": ip, "removed": len(existing), "msg": msg})
             if existing:
                 return jsonify({"ok": True, "ip": ip, "msg": "уже в списке"})
-            path.add(**{"list": MT_LIST, "address": ip, "comment": "vpn-change-panel"})
+            api.talk(["/ip/firewall/address-list/add", "=list=" + MT_LIST,
+                      "=address=" + ip, "=comment=vpn-change-panel"])
             return jsonify({"ok": True, "ip": ip, "msg": "добавлен"})
         finally:
             try:

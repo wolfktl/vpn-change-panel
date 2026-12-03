@@ -9,6 +9,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY VERSION .
+COPY mikrotik.py .
 COPY app.py .
 
 # слушаем на ${PORT} (host network), по умолчанию 8080
