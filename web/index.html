@@ -19,6 +19,7 @@
   header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:18px}
   h1{font-size:19px;margin:0;font-weight:600;display:flex;align-items:center;gap:9px}
   h1 .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok)}
+  h1 .ver{font-size:11px;font-weight:400;color:var(--mut);margin-left:3px;align-self:flex-end;padding-bottom:3px}
   .bar{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
   button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel2);
     color:var(--txt);border-radius:8px;padding:8px 13px;transition:.12s;display:inline-flex;align-items:center;gap:7px}
@@ -88,7 +89,7 @@
 <body>
 <div class="wrap">
   <header>
-    <h1><img src="/favicon.svg" alt="" width="24" height="24" style="display:block">VPN Change Panel</h1>
+    <h1><img src="/favicon.svg" alt="" width="24" height="24" style="display:block">VPN Change Panel<span class="ver" id="appver"></span></h1>
     <div class="bar">
       <label class="chk" title="Автообновление каждые 30 c"><input type="checkbox" id="auto"> авто 30с</label>
       <button class="primary" id="refresh"><span id="refIcon">⟳</span> Обновить всё</button>
@@ -333,7 +334,7 @@
 
   // выход / статус авторизации
   $("logout").addEventListener("click",function(){fetch(apiBase()+"/api/logout",{method:"POST"}).then(function(){location.href="/login";}).catch(function(){location.href="/login";});});
-  fetch(apiBase()+"/api/me",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){if(d&&d.auth){$("logout").style.display="";if(d.user)$("logout").title="Выход ("+d.user+")";}}).catch(function(){});
+  fetch(apiBase()+"/api/me",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){if(d&&d.auth){$("logout").style.display="";if(d.user)$("logout").title="Выход ("+d.user+")";}if(d&&d.version)$("appver").textContent="v"+d.version;}).catch(function(){});
 
   reloadAll();
 })();

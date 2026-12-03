@@ -29,6 +29,20 @@ except ImportError:  # VPN-часть просто отключится, пан�
 app = Flask(__name__, static_folder=None)
 WEB_DIR = "/app/web"
 
+
+def _app_version():
+    v = os.environ.get("APP_VERSION")
+    if v:
+        return v
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION")) as f:
+            return f.read().strip() or "dev"
+    except Exception:  # noqa: BLE001
+        return "dev"
+
+
+APP_VERSION = _app_version()
+
 # ---- авторизация (учётные данные из .env) ----
 PANEL_USER = os.environ.get("PANEL_USER", "")
 PANEL_PASS = os.environ.get("PANEL_PASS", "")
@@ -43,7 +57,7 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 if os.environ.get("COOKIE_SECURE") == "1":
     app.config["SESSION_COOKIE_SECURE"] = True
 
-OPEN_PATHS = {"/login", "/api/login", "/healthz", "/favicon.svg"}
+OPEN_PATHS = {"/login", "/api/login", "/healthz", "/favicon.svg", "/api/version"}
 
 # ---- MikroTik (правка address-list) ----
 MT_HOST = os.environ.get("MIKROTIK_HOST", "")
@@ -71,14 +85,30 @@ def _mt_pool():
                 ctx.set_ciphers("ADH:@SECLEVEL=0")
             except ssl.SSLError:
                 pass
-        return routeros_api.RouterOsApiPool(
+        pool = routeros_api.RouterOsApiPool(
             MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
             use_ssl=True, ssl_context=ctx, plaintext_login=True,
         )
-    return routeros_api.RouterOsApiPool(
-        MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
-        use_ssl=False, plaintext_login=True,
-    )
+    else:
+        pool = routeros_api.RouterOsApiPool(
+            MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
+            use_ssl=False, plaintext_login=True,
+        )
+    pool.set_timeout(10)
+    return pool
+
+
+def _al_fetch(res, address=None):
+    """Все записи нужного address-list (фильтр в Python — надёжнее серверного)."""
+    out = []
+    for item in res.get():
+        d = dict(item)
+        if d.get("list") != MT_LIST:
+            continue
+        if address is not None and d.get("address", "").split("/")[0] != address:
+            continue
+        out.append(d)
+    return out
 
 
 def current_external_ip():
@@ -217,7 +247,7 @@ def api_vpn_status():
     pool = _mt_pool()
     try:
         res = pool.get_api().get_resource("/ip/firewall/address-list")
-        entries = [dict(e) for e in res.get(list=MT_LIST)]
+        entries = _al_fetch(res)
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "enabled": True,
                         "error": str(exc)[:200], "current_ip": ip})
@@ -244,7 +274,7 @@ def _vpn_mutate(remove=False):
     pool = _mt_pool()
     try:
         res = pool.get_api().get_resource("/ip/firewall/address-list")
-        existing = [dict(e) for e in res.get(list=MT_LIST, address=ip)]
+        existing = _al_fetch(res, address=ip)
         if remove:
             for e in existing:
                 res.remove(id=e["id"])
@@ -303,7 +333,13 @@ def api_logout():
 
 @app.route("/api/me")
 def api_me():
-    return jsonify({"ok": True, "auth": AUTH_ENABLED, "user": session.get("user", "")})
+    return jsonify({"ok": True, "auth": AUTH_ENABLED,
+                    "user": session.get("user", ""), "version": APP_VERSION})
+
+
+@app.route("/api/version")
+def api_version():
+    return jsonify({"version": APP_VERSION})
 
 
 @app.route("/")

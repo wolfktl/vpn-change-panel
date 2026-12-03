@@ -8,6 +8,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+COPY VERSION .
 COPY app.py .
 
 # слушаем на ${PORT} (host network), по умолчанию 8080
