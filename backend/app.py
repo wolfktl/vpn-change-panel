@@ -56,10 +56,24 @@ MT_ENABLED = bool(routeros_api and MT_HOST and MT_USER)
 
 
 def _mt_pool():
+    if MT_SSL:
+        # api-ssl: принимаем самоподписанные сертификаты и анонимный TLS (ADH) —
+        # RouterOS с api-ssl без сертификата отдаёт именно ADH-шифры.
+        import ssl
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        try:
+            ctx.set_ciphers("DEFAULT:ADH:@SECLEVEL=0")
+        except ssl.SSLError:
+            pass
+        return routeros_api.RouterOsApiPool(
+            MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
+            use_ssl=True, ssl_context=ctx, plaintext_login=True,
+        )
     return routeros_api.RouterOsApiPool(
         MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
-        use_ssl=MT_SSL, plaintext_login=True,
-        ssl_verify=False, ssl_verify_hostname=False,
+        use_ssl=False, plaintext_login=True,
     )
 
 
