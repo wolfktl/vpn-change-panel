@@ -270,7 +270,7 @@
 
   function reloadAll(){
     var ic=$("refIcon");ic.innerHTML='<span class="spin"></span>';
-    Promise.all([fetchLocal(),reloadExternalAll(),vpnStatus()]).then(function(){ic.textContent="⟳";});
+    Promise.all([fetchLocal(),reloadExternalAll()]).then(function(){ic.textContent="⟳";});
   }
 
   // ---- VPN / MikroTik address-list ----
@@ -334,7 +334,19 @@
 
   // выход / статус авторизации
   $("logout").addEventListener("click",function(){fetch(apiBase()+"/api/logout",{method:"POST"}).then(function(){location.href="/login";}).catch(function(){location.href="/login";});});
-  fetch(apiBase()+"/api/me",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){if(d&&d.auth){$("logout").style.display="";if(d.user)$("logout").title="Выход ("+d.user+")";}if(d&&d.version)$("appver").textContent="v"+d.version;}).catch(function(){});
+  fetch(apiBase()+"/api/me",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){
+    if(!d)return;
+    if(d.auth){$("logout").style.display="";if(d.user)$("logout").title="Выход ("+d.user+")";}
+    if(d.version)$("appver").textContent="v"+d.version;
+    // VPN-блок: показываем если MikroTik настроен, но к роутеру НЕ ходим — только по кнопке
+    if(d.mikrotik){
+      $("vpnBox").style.display="";
+      $("vpn-ip").textContent=d.current_ip||"—";
+      var b=$("vpn-badge");b.className="badge";b.textContent="—";
+      var st=$("vpn-state");st.className="vstate";st.textContent="не проверено";
+      $("vpn-list").textContent="нажмите «обновить статус»";
+    }else{$("vpnBox").style.display="none";}
+  }).catch(function(){});
 
   reloadAll();
 })();

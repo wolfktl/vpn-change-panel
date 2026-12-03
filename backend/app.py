@@ -334,7 +334,8 @@ def api_logout():
 @app.route("/api/me")
 def api_me():
     return jsonify({"ok": True, "auth": AUTH_ENABLED,
-                    "user": session.get("user", ""), "version": APP_VERSION})
+                    "user": session.get("user", ""), "version": APP_VERSION,
+                    "mikrotik": MT_ENABLED, "current_ip": current_local_ip()})
 
 
 @app.route("/api/version")
