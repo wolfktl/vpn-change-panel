@@ -75,8 +75,9 @@ SECRET_KEY=<случайная строка>
 
 ## MikroTik — правка address-list
 
-Панель умеет добавлять/убирать текущий внешний IP в address-list на MikroTik
-(по умолчанию `LOCAL_IP_TO_VPN`) через RouterOS API. Настройка в `.env`:
+Панель умеет добавлять/убирать текущий локальный IP ПК (источник для
+selective routing) в address-list на MikroTik (по умолчанию `LOCAL_IP_TO_VPN`)
+через RouterOS API. Локальный IP берётся по входящему соединению. Настройка в `.env`:
 
 ```env
 MIKROTIK_HOST=192.168.x.x

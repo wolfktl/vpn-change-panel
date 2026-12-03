@@ -69,6 +69,12 @@ def current_external_ip():
     return r.get("ip") if r.get("ok") else None
 
 
+def current_local_ip():
+    """Локальный IP ПК по входящему соединению — источник для address-list."""
+    ip, _ = client_ip()
+    return ip or None
+
+
 def check_credentials(user, pw):
     if not hmac.compare_digest(user or "", PANEL_USER):
         return False
@@ -189,7 +195,7 @@ def api_vpn_status():
     if not MT_ENABLED:
         return jsonify({"ok": False, "enabled": False,
                         "error": "MikroTik не настроен в .env"})
-    ip = current_external_ip()
+    ip = current_local_ip()
     pool = _mt_pool()
     try:
         res = pool.get_api().get_resource("/ip/firewall/address-list")
@@ -214,9 +220,9 @@ def api_vpn_status():
 def _vpn_mutate(remove=False):
     if not MT_ENABLED:
         return jsonify({"ok": False, "error": "MikroTik не настроен в .env"}), 400
-    ip = current_external_ip()
+    ip = current_local_ip()
     if not ip:
-        return jsonify({"ok": False, "error": "не удалось определить внешний IP"}), 502
+        return jsonify({"ok": False, "error": "не удалось определить локальный IP"}), 502
     pool = _mt_pool()
     try:
         res = pool.get_api().get_resource("/ip/firewall/address-list")
