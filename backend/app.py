@@ -21,6 +21,11 @@ from flask import (Flask, jsonify, redirect, request, session,
                    send_from_directory)
 from werkzeug.security import check_password_hash
 
+try:
+    import routeros_api
+except ImportError:  # VPN-часть просто отключится, панель продолжит работать
+    routeros_api = None
+
 app = Flask(__name__, static_folder=None)
 WEB_DIR = "/app/web"
 
@@ -39,6 +44,29 @@ if os.environ.get("COOKIE_SECURE") == "1":
     app.config["SESSION_COOKIE_SECURE"] = True
 
 OPEN_PATHS = {"/login", "/api/login", "/healthz"}
+
+# ---- MikroTik (правка address-list) ----
+MT_HOST = os.environ.get("MIKROTIK_HOST", "")
+MT_PORT = int(os.environ.get("MIKROTIK_PORT", "8728") or "8728")
+MT_USER = os.environ.get("MIKROTIK_USER", "")
+MT_PASS = os.environ.get("MIKROTIK_PASS", "")
+MT_SSL = os.environ.get("MIKROTIK_SSL", "0") == "1"      # 1 = api-ssl (обычно 8729)
+MT_LIST = os.environ.get("MIKROTIK_LIST", "LOCAL_IP_TO_VPN")
+MT_ENABLED = bool(routeros_api and MT_HOST and MT_USER)
+
+
+def _mt_pool():
+    return routeros_api.RouterOsApiPool(
+        MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
+        use_ssl=MT_SSL, plaintext_login=True,
+        ssl_verify=False, ssl_verify_hostname=False,
+    )
+
+
+def current_external_ip():
+    """Текущий внешний IP (curl ifconfig.me), без geo."""
+    r = run_curl("external", with_geo=False)
+    return r.get("ip") if r.get("ok") else None
 
 
 def check_credentials(user, pw):
@@ -154,6 +182,71 @@ def api_whoami():
     if not ip:
         return jsonify({"ok": False, "error": "не удалось определить"})
     return jsonify({"ok": True, "ip": ip, "via": via})
+
+
+@app.route("/api/vpn/status")
+def api_vpn_status():
+    if not MT_ENABLED:
+        return jsonify({"ok": False, "enabled": False,
+                        "error": "MikroTik не настроен в .env"})
+    ip = current_external_ip()
+    pool = _mt_pool()
+    try:
+        res = pool.get_api().get_resource("/ip/firewall/address-list")
+        entries = [dict(e) for e in res.get(list=MT_LIST)]
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "enabled": True,
+                        "error": str(exc)[:200], "current_ip": ip})
+    finally:
+        try:
+            pool.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+    addrs = [e.get("address", "").split("/")[0] for e in entries]
+    return jsonify({
+        "ok": True, "enabled": True, "list": MT_LIST, "current_ip": ip,
+        "in_list": bool(ip) and ip in addrs,
+        "entries": [{"address": e.get("address"), "comment": e.get("comment", "")}
+                    for e in entries],
+    })
+
+
+def _vpn_mutate(remove=False):
+    if not MT_ENABLED:
+        return jsonify({"ok": False, "error": "MikroTik не настроен в .env"}), 400
+    ip = current_external_ip()
+    if not ip:
+        return jsonify({"ok": False, "error": "не удалось определить внешний IP"}), 502
+    pool = _mt_pool()
+    try:
+        res = pool.get_api().get_resource("/ip/firewall/address-list")
+        existing = [dict(e) for e in res.get(list=MT_LIST, address=ip)]
+        if remove:
+            for e in existing:
+                res.remove(id=e["id"])
+            msg = "удалён" if existing else "в списке не было"
+            return jsonify({"ok": True, "ip": ip, "removed": len(existing), "msg": msg})
+        if existing:
+            return jsonify({"ok": True, "ip": ip, "msg": "уже в списке"})
+        res.add(list=MT_LIST, address=ip, comment="vpn-change-panel")
+        return jsonify({"ok": True, "ip": ip, "msg": "добавлен"})
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)[:200]}), 502
+    finally:
+        try:
+            pool.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+@app.route("/api/vpn/add", methods=["POST"])
+def api_vpn_add():
+    return _vpn_mutate(remove=False)
+
+
+@app.route("/api/vpn/remove", methods=["POST"])
+def api_vpn_remove():
+    return _vpn_mutate(remove=True)
 
 
 @app.route("/healthz")

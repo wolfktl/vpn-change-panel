@@ -65,6 +65,17 @@
   .cfgrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:14px}
   .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
   .chk input{width:16px;height:16px;accent-color:var(--acc)}
+  .vpn{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;position:relative;overflow:hidden}
+  .vpn::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#d29922}
+  .vtop{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .vrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;margin-bottom:14px}
+  .vlabel{color:var(--mut);font-size:13px}
+  .vip{font-family:var(--mono);font-size:17px;font-weight:600}
+  .vstate{font-size:12px;padding:2px 9px;border-radius:20px;border:1px solid var(--line);color:var(--mut)}
+  .vstate.in{color:var(--ok);border-color:#1f4028;background:#0f2416}
+  .vbtns{display:flex;gap:9px;flex-wrap:wrap}
+  .vmeta{margin-top:12px;font-family:var(--mono);font-size:12px;color:#6e7681;line-height:1.7;word-break:break-all}
+  code{font-family:var(--mono);background:#0a0d12;padding:1px 6px;border-radius:4px;color:#b7c0cb;font-size:.9em}
   .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;
     background:#1f6feb;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;transition:.2s;pointer-events:none;z-index:9}
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -110,6 +121,24 @@
       <div class="meta" id="m-ru"></div>
       <div class="foot"><span id="t-ru"></span><button class="sm" data-reload="ru">обновить</button></div>
     </div>
+  </div>
+
+  <div class="vpn" id="vpnBox" style="display:none">
+    <div class="vtop">
+      <span class="ctitle">🔀 Маршрут через VPN · <code id="vpn-listname">LOCAL_IP_TO_VPN</code></span>
+      <span class="badge" id="vpn-badge">—</span>
+    </div>
+    <div class="vrow">
+      <span class="vlabel">Текущий внешний IP:</span>
+      <span class="vip" id="vpn-ip">—</span>
+      <span class="vstate" id="vpn-state">—</span>
+    </div>
+    <div class="vbtns">
+      <button class="primary" id="vpn-add">＋ Добавить в VPN</button>
+      <button id="vpn-remove">− Убрать из VPN</button>
+      <button class="sm" id="vpn-refresh">обновить статус</button>
+    </div>
+    <div class="vmeta" id="vpn-list"></div>
   </div>
 
   <details class="cfg">
@@ -239,7 +268,42 @@
 
   function reloadAll(){
     var ic=$("refIcon");ic.innerHTML='<span class="spin"></span>';
-    Promise.all([fetchLocal(),reloadExternalAll()]).then(function(){ic.textContent="⟳";});
+    Promise.all([fetchLocal(),reloadExternalAll(),vpnStatus()]).then(function(){ic.textContent="⟳";});
+  }
+
+  // ---- VPN / MikroTik address-list ----
+  function renderVpn(d){
+    var box=$("vpnBox");
+    if(!d||!d.enabled){box.style.display="none";return;}
+    box.style.display="";
+    if(d.list){$("vpn-listname").textContent=d.list;}
+    $("vpn-ip").textContent=d.current_ip||"—";
+    var b=$("vpn-badge"),st=$("vpn-state");
+    if(!d.ok){
+      b.className="badge err";b.textContent="ошибка";
+      st.className="vstate";st.textContent=d.error||"ошибка";
+      $("vpn-list").textContent="";
+      return;
+    }
+    b.className="badge live";b.textContent=(d.entries?d.entries.length:0)+" зап.";
+    if(d.in_list){st.className="vstate in";st.textContent="✓ в списке";}
+    else{st.className="vstate";st.textContent="не в списке";}
+    $("vpn-list").textContent=(d.entries&&d.entries.length)
+      ? ("Список: "+d.entries.map(function(e){return e.address;}).join(", "))
+      : "список пуст";
+  }
+  function vpnStatus(){
+    return fetch(apiBase()+"/api/vpn/status",{cache:"no-store"})
+      .then(function(r){if(r.status===401){location.href="/login";throw new Error("401");}return r.json();})
+      .then(renderVpn).catch(function(){});
+  }
+  function vpnAction(path){
+    $("vpn-add").disabled=true;$("vpn-remove").disabled=true;
+    fetch(apiBase()+path,{method:"POST"})
+      .then(function(r){return r.json();})
+      .then(function(d){toast(d.ok?("IP "+(d.ip||"")+": "+(d.msg||"готово")):(d.error||"ошибка"));})
+      .catch(function(){toast("backend недоступен");})
+      .then(function(){$("vpn-add").disabled=false;$("vpn-remove").disabled=false;vpnStatus();});
   }
 
   // события
@@ -260,6 +324,11 @@
 
   var timer=null;
   $("auto").addEventListener("change",function(){if(this.checked){timer=setInterval(reloadAll,30000);toast("авто 30с включено");}else{clearInterval(timer);timer=null;}});
+
+  // VPN-кнопки
+  $("vpn-add").addEventListener("click",function(){vpnAction("/api/vpn/add");});
+  $("vpn-remove").addEventListener("click",function(){vpnAction("/api/vpn/remove");});
+  $("vpn-refresh").addEventListener("click",vpnStatus);
 
   // выход / статус авторизации
   $("logout").addEventListener("click",function(){fetch(apiBase()+"/api/logout",{method:"POST"}).then(function(){location.href="/login";}).catch(function(){location.href="/login";});});

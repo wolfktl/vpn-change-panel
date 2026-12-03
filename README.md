@@ -71,6 +71,36 @@ SECRET_KEY=<случайная строка>
 - `network_mode: host` — для Linux. Порт-маппинг в host-режиме не применяется:
   приложение само слушает `${PORT}`.
 
+## MikroTik — правка address-list
+
+Панель умеет добавлять/убирать текущий внешний IP в address-list на MikroTik
+(по умолчанию `LOCAL_IP_TO_VPN`) через RouterOS API. Настройка в `.env`:
+
+```env
+MIKROTIK_HOST=192.168.x.x
+MIKROTIK_PORT=8728          # api; для api-ssl — 8729 + MIKROTIK_SSL=1
+MIKROTIK_USER=panelbot
+MIKROTIK_PASS=...
+MIKROTIK_SSL=0
+MIKROTIK_LIST=LOCAL_IP_TO_VPN
+```
+
+Если `MIKROTIK_HOST`/`MIKROTIK_USER` пусты — VPN-блок в панели скрыт.
+
+**Безопасность (на стороне роутера):** не используй admin. Заведи отдельного
+пользователя с минимумом прав и ограничь источник подключения:
+
+```
+/user group add name=panel policy=api,read,write
+/user add name=panelbot group=panel password=... address=<ip-сервера-панели>
+```
+
+Для защиты пароля в сети включи api-ssl (`/ip service set api-ssl ...`,
+`MIKROTIK_PORT=8729`, `MIKROTIK_SSL=1`). Пароль хранится в `.env` — права
+на файл `chmod 600`, в git не попадает.
+
+Endpoints: `GET /api/vpn/status`, `POST /api/vpn/add`, `POST /api/vpn/remove`.
+
 ## Структура
 
 ```
