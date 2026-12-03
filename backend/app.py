@@ -22,9 +22,11 @@ from flask import (Flask, jsonify, redirect, request, session,
 from werkzeug.security import check_password_hash
 
 try:
-    import routeros_api
+    from librouteros import connect as mt_connect
+    from librouteros.query import Key as MtKey
 except ImportError:  # VPN-часть просто отключится, панель продолжит работать
-    routeros_api = None
+    mt_connect = None
+    MtKey = None
 
 app = Flask(__name__, static_folder=None)
 WEB_DIR = "/app/web"
@@ -69,43 +71,41 @@ MT_SSL = os.environ.get("MIKROTIK_SSL", "0") == "1"      # 1 = api-ssl (обыч
 # Поставь 0, если на роутере api-ssl назначен сертификат (тогда обычный TLS).
 MT_SSL_ANON = os.environ.get("MIKROTIK_SSL_ANON", "1") == "1"
 MT_LIST = os.environ.get("MIKROTIK_LIST", "LOCAL_IP_TO_VPN")
-MT_ENABLED = bool(routeros_api and MT_HOST and MT_USER)
+MT_ENABLED = bool(mt_connect and MT_HOST and MT_USER)
 
 
-def _mt_pool():
+def _mt_api():
+    kwargs = dict(host=MT_HOST, username=MT_USER, password=MT_PASS,
+                  port=MT_PORT, timeout=15)
     if MT_SSL:
         import ssl
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
         if MT_SSL_ANON:
-            # api-ssl без сертификата: предлагаем ТОЛЬКО анонимные (ADH) шифры —
-            # смесь с обычными ломает handshake на сервере без сертификата.
+            # api-ssl без сертификата: только анонимные (ADH) шифры
             try:
                 ctx.set_ciphers("ADH:@SECLEVEL=0")
             except ssl.SSLError:
                 pass
-        pool = routeros_api.RouterOsApiPool(
-            MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
-            use_ssl=True, ssl_context=ctx, plaintext_login=True,
-        )
-    else:
-        pool = routeros_api.RouterOsApiPool(
-            MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
-            use_ssl=False, plaintext_login=True,
-        )
-    pool.set_timeout(10)
-    return pool
+        kwargs["ssl_wrapper"] = ctx.wrap_socket
+    return mt_connect(**kwargs)
 
 
-def _al_fetch(res, address=None):
-    """Все записи нужного address-list (фильтр в Python — надёжнее серверного)."""
+def _al_path(api):
+    return api.path("ip", "firewall", "address-list")
+
+
+def _al_fetch(api, address=None):
+    """Записи LOCAL_IP_TO_VPN через СЕРВЕРНУЮ фильтрацию (роутер отдаёт только их)."""
+    key = MtKey("list")
+    query = _al_path(api).select(
+        MtKey("address"), MtKey("comment"), MtKey(".id")
+    ).where(key == MT_LIST)
     out = []
-    for item in res.get():
-        d = dict(item)
-        if d.get("list") != MT_LIST:
-            continue
-        if address is not None and d.get("address", "").split("/")[0] != address:
+    for row in query:
+        d = dict(row)
+        if address is not None and str(d.get("address", "")).split("/")[0] != address:
             continue
         out.append(d)
     return out
@@ -244,19 +244,19 @@ def api_vpn_status():
         return jsonify({"ok": False, "enabled": False,
                         "error": "MikroTik не настроен в .env"})
     ip = current_local_ip()
-    pool = _mt_pool()
     try:
-        res = pool.get_api().get_resource("/ip/firewall/address-list")
-        entries = _al_fetch(res)
+        api = _mt_api()
+        try:
+            entries = _al_fetch(api)
+        finally:
+            try:
+                api.close()
+            except Exception:  # noqa: BLE001
+                pass
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "enabled": True,
                         "error": str(exc)[:200], "current_ip": ip})
-    finally:
-        try:
-            pool.disconnect()
-        except Exception:  # noqa: BLE001
-            pass
-    addrs = [e.get("address", "").split("/")[0] for e in entries]
+    addrs = [str(e.get("address", "")).split("/")[0] for e in entries]
     return jsonify({
         "ok": True, "enabled": True, "list": MT_LIST, "current_ip": ip,
         "in_list": bool(ip) and ip in addrs,
@@ -271,26 +271,27 @@ def _vpn_mutate(remove=False):
     ip = current_local_ip()
     if not ip:
         return jsonify({"ok": False, "error": "не удалось определить локальный IP"}), 502
-    pool = _mt_pool()
     try:
-        res = pool.get_api().get_resource("/ip/firewall/address-list")
-        existing = _al_fetch(res, address=ip)
-        if remove:
-            for e in existing:
-                res.remove(id=e["id"])
-            msg = "удалён" if existing else "в списке не было"
-            return jsonify({"ok": True, "ip": ip, "removed": len(existing), "msg": msg})
-        if existing:
-            return jsonify({"ok": True, "ip": ip, "msg": "уже в списке"})
-        res.add(list=MT_LIST, address=ip, comment="vpn-change-panel")
-        return jsonify({"ok": True, "ip": ip, "msg": "добавлен"})
+        api = _mt_api()
+        try:
+            path = _al_path(api)
+            existing = _al_fetch(api, address=ip)
+            if remove:
+                for e in existing:
+                    path.remove(e[".id"])
+                msg = "удалён" if existing else "в списке не было"
+                return jsonify({"ok": True, "ip": ip, "removed": len(existing), "msg": msg})
+            if existing:
+                return jsonify({"ok": True, "ip": ip, "msg": "уже в списке"})
+            path.add(**{"list": MT_LIST, "address": ip, "comment": "vpn-change-panel"})
+            return jsonify({"ok": True, "ip": ip, "msg": "добавлен"})
+        finally:
+            try:
+                api.close()
+            except Exception:  # noqa: BLE001
+                pass
     except Exception as exc:  # noqa: BLE001
         return jsonify({"ok": False, "error": str(exc)[:200]}), 502
-    finally:
-        try:
-            pool.disconnect()
-        except Exception:  # noqa: BLE001
-            pass
 
 
 @app.route("/api/vpn/add", methods=["POST"])
