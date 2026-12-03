@@ -51,22 +51,26 @@ MT_PORT = int(os.environ.get("MIKROTIK_PORT", "8728") or "8728")
 MT_USER = os.environ.get("MIKROTIK_USER", "")
 MT_PASS = os.environ.get("MIKROTIK_PASS", "")
 MT_SSL = os.environ.get("MIKROTIK_SSL", "0") == "1"      # 1 = api-ssl (обычно 8729)
+# api-ssl без сертификата (RouterOS отдаёт анонимный TLS) — только ADH-шифры.
+# Поставь 0, если на роутере api-ssl назначен сертификат (тогда обычный TLS).
+MT_SSL_ANON = os.environ.get("MIKROTIK_SSL_ANON", "1") == "1"
 MT_LIST = os.environ.get("MIKROTIK_LIST", "LOCAL_IP_TO_VPN")
 MT_ENABLED = bool(routeros_api and MT_HOST and MT_USER)
 
 
 def _mt_pool():
     if MT_SSL:
-        # api-ssl: принимаем самоподписанные сертификаты и анонимный TLS (ADH) —
-        # RouterOS с api-ssl без сертификата отдаёт именно ADH-шифры.
         import ssl
-        ctx = ssl.create_default_context()
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        try:
-            ctx.set_ciphers("DEFAULT:ADH:@SECLEVEL=0")
-        except ssl.SSLError:
-            pass
+        if MT_SSL_ANON:
+            # api-ssl без сертификата: предлагаем ТОЛЬКО анонимные (ADH) шифры —
+            # смесь с обычными ломает handshake на сервере без сертификата.
+            try:
+                ctx.set_ciphers("ADH:@SECLEVEL=0")
+            except ssl.SSLError:
+                pass
         return routeros_api.RouterOsApiPool(
             MT_HOST, username=MT_USER, password=MT_PASS, port=MT_PORT,
             use_ssl=True, ssl_context=ctx, plaintext_login=True,
