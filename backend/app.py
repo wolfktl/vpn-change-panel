@@ -43,7 +43,7 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 if os.environ.get("COOKIE_SECURE") == "1":
     app.config["SESSION_COOKIE_SECURE"] = True
 
-OPEN_PATHS = {"/login", "/api/login", "/healthz"}
+OPEN_PATHS = {"/login", "/api/login", "/healthz", "/favicon.svg"}
 
 # ---- MikroTik (правка address-list) ----
 MT_HOST = os.environ.get("MIKROTIK_HOST", "")

@@ -1,0 +1,16 @@
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0d1117" stroke="#2b3240" stroke-width="2"/>
+  <!-- глобус: внешний IP / сеть -->
+  <g fill="none" stroke="#2f81f7" stroke-width="2.6" stroke-linecap="round">
+    <circle cx="28" cy="30" r="15"/>
+    <ellipse cx="28" cy="30" rx="6.5" ry="15"/>
+    <line x1="13" y1="30" x2="43" y2="30"/>
+    <line x1="28" y1="15" x2="28" y2="45"/>
+  </g>
+  <!-- бейдж «смена маршрута / VPN» -->
+  <circle cx="46" cy="46" r="12.5" fill="#0d1117" stroke="#2b3240" stroke-width="2"/>
+  <g fill="none" stroke="#3fb950" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M51.5 42.5 a7 7 0 1 0 1.2 5.5"/>
+    <path d="M51.9 40 l0.1 3.2 l-3.2 0.2"/>
+  </g>
+</svg>
