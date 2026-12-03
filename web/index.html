@@ -300,12 +300,23 @@
       .then(renderVpn).catch(function(){});
   }
   function vpnAction(path){
+    var adding=path.indexOf("/add")>-1;
     $("vpn-add").disabled=true;$("vpn-remove").disabled=true;
     fetch(apiBase()+path,{method:"POST"})
       .then(function(r){return r.json();})
-      .then(function(d){toast(d.ok?("IP "+(d.ip||"")+": "+(d.msg||"готово")):(d.error||"ошибка"));})
+      .then(function(d){
+        if(d.ok){
+          toast("IP "+(d.ip||"")+": "+(d.msg||"готово"));
+          // сразу отражаем результат из ответа — без повторного запроса к роутеру
+          if(d.ip)$("vpn-ip").textContent=d.ip;
+          var st=$("vpn-state"),b=$("vpn-badge");
+          if(adding){st.className="vstate in";st.textContent="✓ в списке";b.className="badge live";b.textContent="добавлен";}
+          else{st.className="vstate";st.textContent="не в списке";b.className="badge";b.textContent="удалён";}
+          $("vpn-list").textContent="для полного списка — «обновить статус»";
+        }else{toast(d.error||"ошибка");}
+      })
       .catch(function(){toast("backend недоступен");})
-      .then(function(){$("vpn-add").disabled=false;$("vpn-remove").disabled=false;vpnStatus();});
+      .then(function(){$("vpn-add").disabled=false;$("vpn-remove").disabled=false;});
   }
 
   // события
