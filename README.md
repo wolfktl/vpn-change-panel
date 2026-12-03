@@ -1,5 +1,7 @@
 # VPN Change Panel
 
+![VPN Change Panel](docs/screenshot.png)
+
 Веб-панель, которая показывает три адреса:
 
 | Поле | Как определяется | Где выполняется |
