@@ -91,8 +91,8 @@ def _mt_api():
 
 def _al_fetch(api, address=None):
     """Записи LOCAL_IP_TO_VPN через серверную фильтрацию (?list=...)."""
-    words = ["/ip/firewall/address-list/print", "?list=" + MT_LIST,
-             "=.proplist=.id,address,comment"]
+    # без =.proplist= — RouterOS 7 с ним на этом пути не отвечает (зависает)
+    words = ["/ip/firewall/address-list/print", "?list=" + MT_LIST]
     out = []
     for rec in api.talk(words):
         if address is not None and str(rec.get("address", "")).split("/")[0] != address:
